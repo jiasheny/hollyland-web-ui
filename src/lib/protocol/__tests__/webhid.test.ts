@@ -206,6 +206,28 @@ describe('WebHidTransport: descriptor-derived sizes (other families)', () => {
   })
 })
 
+describe('LARK A2 on Windows', () => {
+  it('wraps control frames in report 0x55 and reads replies from it', async () => {
+    const dev = new FakeHidDevice({ vendorId: 0x3547, productId: 0x0411, collections: A2_COLLECTIONS, strictReportIds: true, strictSizes: true })
+    install([dev], 'Win32')
+    const hb = fromHex('bb dd 10 80 00 10 01 01 5b 5c 00 00 00 05 00 00 00 00 00 00 04')
+    dev.onOutput = (r) => {
+      if (r.reportId === 0x55 && r.data[2] === 0x10) queueMicrotask(() => dev.emitInput(0x55, hb))
+    }
+    const t = new WebHidTransport(dev.hid)
+    expect(t.framing).toBe('report55')
+    const d = new HollylandDevice(t, { heartbeatIntervalMs: null, fetchIdentity: false, fetchSettings: false, probeTimeoutMs: 50 })
+    const s = await d.connect()
+    expect(s.rx).toBe('available')
+    expect(s.units.tx1).toMatchObject({ online: true, battery: 91 })
+    expect(dev.sent[0].reportId).toBe(0x55)
+    expect(dev.sent[0].data.length).toBe(63)
+    expect([...dev.sent[0].data.subarray(0, 6)]).toEqual([0xaa, 0xdd, 0x10, 0x40, 0x00, 0x00])
+    await expect(t.send(Uint8Array.of(0x55, 1, 2))).rejects.toThrow(/only AA DD/)
+    await d.disconnect()
+  })
+})
+
 describe('legacy framing variants stay available', () => {
   it("framing 'report41' sends report 0x41 with the frame in the data", async () => {
     const dev = a2()

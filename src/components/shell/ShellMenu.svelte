@@ -13,6 +13,7 @@
   import { session } from '../../lib/state/session.svelte'
   import { link } from './link.svelte'
   import UntestedPlate from './UntestedPlate.svelte'
+  import LanguageKey from './LanguageKey.svelte'
 
   interface Props {
     ondisconnect?: () => void
@@ -77,6 +78,10 @@
   <div class="row">
     <span class="label">Theme</span>
     <KeyGroup options={THEMES} value={prefs.theme} label="Theme" size="sm" onchange={(t) => prefs.setTheme(t)} />
+  </div>
+  <div class="row split">
+    <span class="label">Language</span>
+    <LanguageKey />
   </div>
   <div class="row split" title="Adds the Console tab (raw USB traffic)">
     <span class="label">Developer mode</span>

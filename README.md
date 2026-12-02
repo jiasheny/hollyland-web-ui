@@ -1,5 +1,16 @@
 # Hollyland Web UI
 
+> **Modified fork** of [khromov/hollyland-web-ui](https://github.com/khromov/hollyland-web-ui) (MIT).
+> Hosted at <https://jiasheny.github.io/hollyland-web-ui/>. Changes:
+>
+> - **LARK A2 on Windows:** control frames use HID report `0x55`, so Chrome and Edge can read status and
+>   change settings without a bridge. Tested on a LARK A2 (`3547:0411`, firmware 3.0.2.048): connecting,
+>   battery, noise cancellation and status sync.
+> - **English / 中文** switch in the header.
+>
+> 修改版：支持在 Windows 上用 Chrome / Edge 读写 LARK A2，并增加中英文切换。
+> The rest of this README is from the original project; its links point there.
+
 Hollyland Web UI is a control panel for Hollyland LARK A2, A2S, M2 and M2S wireless microphone receivers. It
 runs in the browser. Plug the receiver into a computer by USB to change its settings, see the state of
 each mic, watch levels, record and add voice effects.

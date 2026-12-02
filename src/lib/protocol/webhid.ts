@@ -14,7 +14,11 @@
  * reaches IOHIDDeviceRegisterInputReportCallback, even with the device seized). Linux drops them
  * too (verified on a Lark M2, 2026-11-13): the kernel's HID core discards an input report whose id
  * the descriptor doesn't declare before hidraw sees it, so Chrome gets nothing. ChromeOS runs the
- * same HID core and is expected to behave the same. Windows is unverified.
+ * same HID core and is expected to behave the same.
+ *
+ * Windows refuses writes to undeclared output report ids, so sendReport(0xAA) fails there. On
+ * Windows the A2 therefore uses 'report55': the frame goes in the data of declared report 0x55,
+ * as Hollyland's own A2 web page does (https://res.hollyland.com/6118/index.html).
  *
  * Generalized for the other families (docs/FAMILIES.md §3.4): `send(frame)` takes one complete
  * frame; the data part is zero padded to the output report size the descriptor declares for that
@@ -35,6 +39,9 @@ export const CONTROL_USAGE_PAGE = 0xff82
 /** Vendor collection holding report 0x55 (firmware-upload data). */
 export const OTA_USAGE_PAGE = 0xff90
 export const A2_DECLARED_CONTROL_REPORT_ID = 0x41
+/** Report carrying control frames on Windows; also used for firmware data, so only `AA DD` frames go out. */
+export const A2_WRAPPED_REPORT_ID = 0x55
+const A2_PRODUCT_ID = 0x0411
 
 /**
  * Default chooser filters: the A2's control collection + every other connectable PID with an
@@ -96,6 +103,8 @@ export type WebHidFraming =
   | 'raw'
   /** Experimental: sendReport(0x41, packet[0..62]). The live A2 does NOT answer this (§11). */
   | 'report41'
+  /** A2 on Windows: sendReport(0x55, packet[0..62]); inputreport id 0x55 -> BB DD ... */
+  | 'report55'
   /** Device without report ids: sendReport(0, packet). */
   | 'no-report-id'
 
@@ -124,6 +133,12 @@ export function guessReceiveCapability(usesReportIds: boolean): TransportCapabil
   const p = platformName()
   if (p.includes('mac')) return 'no'
   return 'unknown'
+}
+
+/** The A2 on Windows, where undeclared output report ids are refused. */
+function needsReport55(device: HIDDevice): boolean {
+  return device.vendorId === HOLLYLAND_VENDOR_ID && device.productId === A2_PRODUCT_ID &&
+    platformName().startsWith('win') && (['inputReports', 'outputReports'] as const).some((k) => declaredReportSize(device, k, A2_WRAPPED_REPORT_ID) !== undefined)
 }
 
 function collectionUsesReportIds(c: HIDCollectionInfo): boolean {
@@ -204,13 +219,13 @@ export class WebHidTransport extends BaseTransport {
     super()
     this.device = device
     const usesIds = deviceUsesReportIds(device)
-    this.framing = options.framing ?? (usesIds ? 'raw' : 'no-report-id')
+    this.framing = options.framing ?? (needsReport55(device) ? 'report55' : usesIds ? 'raw' : 'no-report-id')
     this.link = options.link ?? hidLinkFor(device.vendorId, device.productId)
     // A numbered report id that the descriptor declares for input (M3: 8) is delivered by every
     // OS; only undeclared ids (the A2's 0xBB) are dropped on macOS (PROTOCOL.md §2.4).
     const declaredReplyId = typeof this.link?.reportId === 'number' && inputReportSize(device, this.link.reportId) !== undefined
     this.capabilities = {
-      receive: declaredReplyId ? 'unknown' : guessReceiveCapability(usesIds),
+      receive: declaredReplyId || this.framing === 'report55' ? 'unknown' : guessReceiveCapability(usesIds),
       link: 'interrupt',
       maxWrite: this.maxFrameLength(),
     }
@@ -302,6 +317,13 @@ export class WebHidTransport extends BaseTransport {
         data = new Uint8Array(PACKET_SIZE - 1)
         data.set(packet.subarray(0, PACKET_SIZE - 1))
         break
+      case 'report55':
+        if (packet[0] !== 0xaa || packet[1] !== 0xdd) throw new TransportError('only AA DD control frames may use report 0x55')
+        if (packet.length === PACKET_SIZE && packet[PACKET_SIZE - 1] !== 0) throw new TransportError('frame does not fit in report 0x55')
+        reportId = A2_WRAPPED_REPORT_ID
+        data = new Uint8Array(PACKET_SIZE - 1)
+        data.set(packet.subarray(0, PACKET_SIZE - 1))
+        break
       case 'no-report-id':
         reportId = 0
         data = new Uint8Array(this.dataSize(0, packet.length))
@@ -329,7 +351,7 @@ export class WebHidTransport extends BaseTransport {
 
   /** Largest frame (report id byte included for numbered framing) this device accepts. */
   private maxFrameLength(firstByte?: number): number {
-    if (this.framing === 'report41') return PACKET_SIZE
+    if (this.framing === 'report41' || this.framing === 'report55') return PACKET_SIZE
     const idByte = this.framing === 'no-report-id' ? 0 : 1
     const ids = this.framing === 'no-report-id' ? [0] : firstByte !== undefined ? [firstByte] : this.declaredOutputIds()
     const declared = ids.map((id) => outputReportSize(this.device, id)).filter((n): n is number => n !== undefined)
@@ -355,7 +377,7 @@ export class WebHidTransport extends BaseTransport {
     let packet: Uint8Array
     if (e.reportId === 0) {
       packet = data.slice()
-    } else if (e.reportId === A2_DECLARED_CONTROL_REPORT_ID && data[0] === 0xbb && data[1] === 0xdd) {
+    } else if ((e.reportId === A2_DECLARED_CONTROL_REPORT_ID || (this.framing === 'report55' && e.reportId === A2_WRAPPED_REPORT_ID)) && data[0] === 0xbb && data[1] === 0xdd) {
       packet = data.slice() // firmware wrapped the reply in report 0x41 (not observed)
     } else {
       packet = new Uint8Array(data.length + 1)

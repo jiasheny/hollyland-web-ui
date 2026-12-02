@@ -7,6 +7,9 @@ import './styles/tokens.css'
 import './styles/base.css'
 import './styles/instrument.css'
 import App from './App.svelte'
+import { i18n } from './lib/i18n/i18n.svelte'
+
+i18n.start()
 
 const app = mount(App, {
   target: document.getElementById('app')!,

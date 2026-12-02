@@ -16,6 +16,7 @@
   import Wordmark from './Wordmark.svelte'
   import ShellMenu from './shell/ShellMenu.svelte'
   import ThemeKey from './shell/ThemeKey.svelte'
+  import LanguageKey from './shell/LanguageKey.svelte'
   import UntestedPlate from './shell/UntestedPlate.svelte'
   import { link } from './shell/link.svelte'
 
@@ -66,6 +67,7 @@
         <span class="vr" aria-hidden="true"></span>
         <Key variant="quiet" onclick={ondisconnect}>Disconnect</Key>
       {/if}
+      <LanguageKey />
       <ThemeKey />
     </div>
     <div class="narrow-only">
